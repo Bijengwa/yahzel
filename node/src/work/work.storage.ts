@@ -3,6 +3,7 @@ import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { UPLOAD_ROOT } from "../profile/profile.storage.js";
+import { checkUpload, type Kind } from "../shared/uploadGuard.js";
 
 /**
  * Development-safe storage for Work Report evidence, mirroring
@@ -35,12 +36,16 @@ const ACCEPTED_TYPES: Record<string, string> = {
   "image/gif": "gif",
   "text/plain": "txt",
   "text/csv": "csv",
-  "application/msword": "doc",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
     "docx",
-  "application/vnd.ms-excel": "xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
 };
+
+/**
+ * What the file's own bytes may be. Old .doc/.xls are left out on purpose:
+ * they can hide macros. GIFs are re-encoded to JPEG by the guard.
+ */
+const ALLOWED_KINDS: Kind[] = ["pdf", "png", "jpg", "webp", "gif", "txt", "csv", "docx", "xlsx"];
 
 export const ACCEPTED_ATTACHMENT_MIME_TYPES = Object.keys(ACCEPTED_TYPES);
 
@@ -54,23 +59,33 @@ export function isAcceptedAttachmentType(
   return normaliseMime(contentType) in ACCEPTED_TYPES;
 }
 
+/**
+ * Checks the file from its own bytes (the Content-Type header is only a first
+ * filter): real type, size, no macros or scripts inside, pictures re-encoded,
+ * virus scan when ClamAV is set up. Stores it under a random name with the
+ * extension the bytes prove. Throws `UploadRejected` when the file is refused.
+ */
 export async function saveAttachment(
   bytes: Buffer,
-  contentType: string,
-): Promise<string> {
-  const extension = ACCEPTED_TYPES[normaliseMime(contentType)];
-
-  if (!extension) {
-    throw new Error(`Unsupported attachment type: ${normaliseMime(contentType)}`);
-  }
+  fileName = "",
+): Promise<{ storagePath: string; contentType: string; byteSize: number }> {
+  const checked = await checkUpload(
+    bytes,
+    { allow: ALLOWED_KINDS, maxBytes: MAX_ATTACHMENT_BYTES },
+    fileName,
+  );
 
   await mkdir(WORK_DIR, { recursive: true });
 
-  const fileName = `${randomUUID()}.${extension}`;
+  const storedName = `${randomUUID()}.${checked.ext}`;
 
-  await writeFile(path.join(WORK_DIR, fileName), bytes);
+  await writeFile(path.join(WORK_DIR, storedName), checked.data);
 
-  return `${WORK_PUBLIC_PREFIX}/${fileName}`;
+  return {
+    storagePath: `${WORK_PUBLIC_PREFIX}/${storedName}`,
+    contentType: checked.mime,
+    byteSize: checked.data.length,
+  };
 }
 
 /**

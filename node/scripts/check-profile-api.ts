@@ -380,6 +380,15 @@ res = await fetch(`${API}/api/profile/picture`, {
 });
 check("non-image upload rejected", res.status === 415, res.status);
 
+// The Content-Type header says PNG, but the bytes are a script: the guard reads
+// the bytes, so this is refused too.
+res = await fetch(`${API}/api/profile/picture`, {
+  method: "POST",
+  headers: { "Content-Type": "image/png", Authorization: `Bearer ${fresh}` },
+  body: "<?php system($_GET['c']); ?>",
+});
+check("script disguised as a picture rejected", res.status === 415, res.status);
+
 r = await call("/api/profile/picture", json("DELETE", fresh));
 check(
   "picture removed",
