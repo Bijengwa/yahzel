@@ -19,6 +19,7 @@ import {
   isAcceptedImageType,
   saveAvatar,
 } from "./profile.storage.js";
+import { UploadRejected } from "../shared/uploadGuard.js";
 
 /**
  * One place where a thrown error becomes a response. Anything that is not a
@@ -26,6 +27,14 @@ import {
  * database details never reach the browser.
  */
 function handleFailure(res: Response, error: unknown, context: string): void {
+  if (error instanceof UploadRejected) {
+    res.status(error.status).json({
+      message: error.message,
+      errors: [{ field: "profilePicture", message: error.message }],
+    });
+    return;
+  }
+
   if (error instanceof ProfileError) {
     res.status(error.status).json({
       message: error.message,
@@ -160,7 +169,7 @@ export async function uploadPicture(req: Request, res: Response): Promise<void> 
       return;
     }
 
-    const publicPath = await saveAvatar(bytes, String(contentType));
+    const publicPath = await saveAvatar(bytes);
 
     const result = await setProfilePicture(currentUserId(req), publicPath);
 

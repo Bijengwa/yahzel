@@ -39,6 +39,7 @@ import {
   deleteAttachment,
   saveAttachment,
 } from "./work.storage.js";
+import { UploadRejected } from "../shared/uploadGuard.js";
 import {
   validateDecisionReason,
   validateDueAt,
@@ -1153,7 +1154,18 @@ export async function addAttachment(
 
   const fileName = String(input.fileName || "attachment").slice(0, 255);
 
-  const storagePath = await saveAttachment(input.fileBuffer, input.contentType);
+  let stored: Awaited<ReturnType<typeof saveAttachment>>;
+
+  try {
+    stored = await saveAttachment(input.fileBuffer, fileName);
+  } catch (error) {
+    if (error instanceof UploadRejected) {
+      throw WorkError.field(error.status, "file", error.message);
+    }
+    throw error;
+  }
+
+  const { storagePath } = stored;
 
   let row: WorkReportAttachmentRecord;
 
@@ -1164,8 +1176,8 @@ export async function addAttachment(
       organisationId: workItem.organisation_id,
       uploadedByProfileId: userId,
       fileName,
-      contentType: input.contentType.split(";")[0]?.trim() ?? input.contentType,
-      byteSize: input.fileBuffer.length,
+      contentType: stored.contentType,
+      byteSize: stored.byteSize,
       storagePath,
     });
   } catch (error) {

@@ -21,8 +21,31 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Uploaded profile pictures. Local disk for now — see profile.storage.ts.
-app.use("/uploads", express.static(UPLOAD_ROOT, { maxAge: "1h" }));
+// Uploaded profile pictures and work evidence. Local disk for now — see
+// profile.storage.ts. Every file was checked by shared/uploadGuard.ts before it
+// was stored; these headers are the second wall: the browser must not guess the
+// type, a file opened as a page cannot run scripts, and only pictures display
+// inline, everything else downloads.
+const INLINE_UPLOAD = /\.(jpe?g|png|webp|gif)$/i;
+
+app.use(
+  "/uploads",
+  express.static(UPLOAD_ROOT, {
+    maxAge: "1h",
+    dotfiles: "deny",
+    index: false,
+    setHeaders(res, filePath) {
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Security-Policy",
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+      );
+      if (!INLINE_UPLOAD.test(filePath)) {
+        res.setHeader("Content-Disposition", "attachment");
+      }
+    },
+  }),
+);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/profile", profileRoutes);

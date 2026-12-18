@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { checkUpload } from "../shared/uploadGuard.js";
+
 /**
  * Development-safe profile picture storage.
  *
@@ -37,21 +39,24 @@ export function isAcceptedImageType(contentType: string | undefined): boolean {
   return normaliseMime(contentType) in ACCEPTED_IMAGE_TYPES;
 }
 
-export async function saveAvatar(
-  bytes: Buffer,
-  contentType: string,
-): Promise<string> {
-  const extension = ACCEPTED_IMAGE_TYPES[normaliseMime(contentType)];
-
-  if (!extension) {
-    throw new Error(`Unsupported image type: ${normaliseMime(contentType)}`);
-  }
+/**
+ * Checks the picture from its own bytes (the Content-Type header is only a
+ * first filter), re-encodes it so only the pixels are kept, and stores it under
+ * a random name with the extension the bytes prove. Throws `UploadRejected`
+ * (from shared/uploadGuard.ts) when the file is not a safe picture.
+ */
+export async function saveAvatar(bytes: Buffer): Promise<string> {
+  const checked = await checkUpload(bytes, {
+    allow: ["jpg", "png", "webp"],
+    maxBytes: MAX_AVATAR_BYTES,
+    maxImageSide: 1024,
+  });
 
   await mkdir(AVATAR_DIR, { recursive: true });
 
-  const fileName = `${randomUUID()}.${extension}`;
+  const fileName = `${randomUUID()}.${checked.ext}`;
 
-  await writeFile(path.join(AVATAR_DIR, fileName), bytes);
+  await writeFile(path.join(AVATAR_DIR, fileName), checked.data);
 
   return `${AVATAR_PUBLIC_PREFIX}/${fileName}`;
 }
